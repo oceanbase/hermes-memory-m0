@@ -107,16 +107,18 @@ hermes m0 store "Note" --metadata '{"source":"manual"}'
 
 ## Agent tools
 
+Aligned with the official [m0.seekdb.ai SKILL API](https://m0.seekdb.ai/SKILL.md):
+
 | Tool | API |
 |------|-----|
 | `m0_search` | `POST /api/memories/search` |
-| `m0_store` | `POST /api/memories/` |
+| `m0_store` | `POST /api/memories/capture` (synthetic user/assistant turn) |
 | `m0_list` | `GET /api/memories/` |
 | `m0_get` | `GET /api/memories/{id}` |
 | `m0_update` | `PUT /api/memories/{id}` |
 | `m0_delete` | `DELETE /api/memories/{id}` |
 
-Turn sync uses `POST /api/memories/capture` when `auto_capture` is true.
+Turn sync also uses `POST /api/memories/capture` when `auto_capture` is true. Direct `POST /api/memories/` is **not** used (not in the official API table).
 
 ## Operational notes
 
@@ -141,7 +143,7 @@ Run `hermes memory status` and `hermes m0 doctor`.
 
 ### Search misses content you just wrote
 
-Capture and indexing can lag briefly on the server; retry or use `m0_store` for immediate explicit writes.
+Writes go through **capture**; indexing can lag. Retry search after a few seconds. If capture returns `add:0`, the server may have skipped extraction — use a longer, specific sentence in `m0_store`.
 
 ### vs PowerMem (local)
 

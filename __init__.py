@@ -102,6 +102,26 @@ def _is_trivial_message(text: str) -> bool:
     return bool(_TRIVIAL_RE.match((text or "").strip()))
 
 
+def _capture_messages_for_content(content: str, metadata: Optional[dict] = None) -> List[dict]:
+    """Build a user/assistant pair for ``POST /api/memories/capture`` (official write path)."""
+    text = _clean_text_for_capture(content)
+    if len(text) < _MIN_CAPTURE_LENGTH:
+        text = f"Please remember the following preference: {text}"
+    if metadata:
+        try:
+            meta_str = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        except Exception:
+            meta_str = str(metadata)
+        text = f"{text}\n[metadata: {meta_str}]"
+    return [
+        {"role": "user", "content": text[:4000]},
+        {
+            "role": "assistant",
+            "content": "I have recorded that and will apply it when relevant in future turns.",
+        },
+    ]
+
+
 def _format_prefetch_memories(memories: List[dict], max_results: int) -> str:
     if not memories:
         return ""
@@ -229,8 +249,8 @@ class _M0Client:
         return self._request("POST", "/api/memories/capture", {"messages": messages})
 
     def store(self, content: str, metadata: Optional[dict] = None) -> dict:
-        body: dict[str, Any] = {"content": content.strip(), "metadata": metadata or {}}
-        return self._request("POST", "/api/memories/", body)
+        """Explicit write via capture (see https://m0.seekdb.ai/SKILL.md API table)."""
+        return self.capture(_capture_messages_for_content(content, metadata))
 
     def list_memories(self) -> List[dict]:
         data = self._request("GET", "/api/memories/")
@@ -268,7 +288,7 @@ SEARCH_SCHEMA = {
 
 STORE_SCHEMA = {
     "name": "m0_store",
-    "description": "Store an explicit memory in M0 (direct write, no conversation capture pipeline).",
+    "description": "Store an explicit memory in M0 via the capture pipeline (POST /api/memories/capture).",
     "parameters": {
         "type": "object",
         "properties": {
@@ -461,10 +481,15 @@ class M0MemoryProvider(MemoryProvider):
 
         def _run() -> None:
             try:
-                self._client.store(  # type: ignore[union-attr]
+                messages = _capture_messages_for_content(
                     content.strip(),
-                    metadata={"source": "hermes_memory", "target": target, "type": "explicit_memory"},
+                    metadata={
+                        "source": "hermes_memory",
+                        "target": target,
+                        "type": "explicit_memory",
+                    },
                 )
+                self._client.capture(messages)  # type: ignore[union-attr]
             except Exception:
                 logger.debug("M0 on_memory_write failed", exc_info=True)
 
@@ -568,8 +593,9 @@ class M0MemoryProvider(MemoryProvider):
         md.setdefault("source", "hermes_tool")
         try:
             assert self._client is not None
-            result = self._client.store(content, metadata=md)
-            return json.dumps({"saved": True, "response": result})
+            messages = _capture_messages_for_content(content, metadata=md)
+            result = self._client.capture(messages)
+            return json.dumps({"saved": True, "via": "capture", "response": result})
         except Exception as exc:
             return tool_error(f"M0 store failed: {exc}")
 
