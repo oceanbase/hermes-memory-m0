@@ -1,0 +1,32 @@
+name: test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901b5c75c387acb1c8884fbdbbc16b36b9 # v4.2.2
+
+      - uses: actions/checkout@11bd71901b5c75c387acb1c8884fbdbbc16b36b9 # v4.2.2
+        with:
+          repository: NousResearch/hermes-agent
+          path: hermes-agent
+          fetch-depth: 1
+
+      - uses: actions/setup-python@8e9f5ab631af7be181d3abad8a9101b1e825a4c5 # v5.3.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Hermes Agent (editable)
+        run: pip install -e ./hermes-agent
+
+      - name: Install pytest
+        run: pip install "pytest>=8,<9"
+
+      - name: Run plugin tests (mock only)
+        run: pytest tests/ -q
+        working-directory: .
