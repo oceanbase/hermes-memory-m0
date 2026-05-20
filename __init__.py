@@ -480,6 +480,47 @@ class M0MemoryProvider(MemoryProvider):
                 thread.join(timeout=5.0)
             setattr(self, attr_name, None)
 
+    def run_doctor(self) -> Dict[str, Any]:
+        """Read-only diagnostics for ``hermes m0 doctor`` / ``hermes m0 status``."""
+        key = (self._api_key or _m0_api_key()).strip()
+        base = (self._base_url or _DEFAULT_BASE_URL).rstrip("/")
+        result: Dict[str, Any] = {
+            "ok": False,
+            "provider": self.name,
+            "base_url": base,
+            "checks": [],
+        }
+        if not key:
+            result["checks"].append(
+                {"name": "api_key", "ok": False, "detail": "Set M0_API_KEY in $HERMES_HOME/.env"},
+            )
+            result["error"] = "M0_API_KEY not set"
+            return result
+        result["checks"].append({"name": "api_key", "ok": True, "detail": "present"})
+        timeout = min(float(self._api_timeout or _DEFAULT_API_TIMEOUT), 15.0)
+        try:
+            client = self._client or _M0Client(key, base, timeout)
+            health = client.health()
+            result["health"] = health
+            result["checks"].append({"name": "health", "ok": True, "detail": health})
+            status = client.instance_status()
+            result["instance_status"] = status
+            st = status.get("status", "?")
+            count = status.get("memory_count", "?")
+            instance_ok = st in ("ready", "active", "running", "ok") or bool(status)
+            result["checks"].append(
+                {
+                    "name": "instance_status",
+                    "ok": instance_ok,
+                    "detail": f"status={st} memory_count={count}",
+                },
+            )
+            result["ok"] = instance_ok
+        except Exception as exc:
+            result["error"] = str(exc)
+            result["checks"].append({"name": "connectivity", "ok": False, "detail": str(exc)})
+        return result
+
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
         return [
             SEARCH_SCHEMA,

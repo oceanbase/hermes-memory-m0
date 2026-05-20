@@ -67,6 +67,12 @@ class FakeM0Client:
     def delete_memory(self, memory_id):
         self.deleted_ids.append(memory_id)
 
+    def health(self):
+        return {"status": "ok"}
+
+    def instance_status(self):
+        return {"status": "ready", "memory_count": 2}
+
 
 @pytest.fixture
 def provider(monkeypatch, tmp_path):
@@ -222,6 +228,23 @@ def test_get_tool_schemas_count():
     assert len(p.get_tool_schemas()) == 6
 
 
+def test_run_doctor_ok(provider):
+    result = provider.run_doctor()
+    assert result["provider"] == "m0"
+    assert result["ok"] is True
+    assert result.get("instance_status")
+    assert any(c["name"] == "api_key" and c["ok"] for c in result["checks"])
+
+
+def test_run_doctor_missing_key(monkeypatch, tmp_path):
+    monkeypatch.delenv("M0_API_KEY", raising=False)
+    p = M0MemoryProvider()
+    p.initialize("s", hermes_home=str(tmp_path), platform="cli")
+    result = p.run_doctor()
+    assert result["ok"] is False
+    assert "M0_API_KEY" in (result.get("error") or "")
+
+
 def test_register_memory_provider():
     class FakeCtx:
         def __init__(self):
@@ -234,6 +257,23 @@ def test_register_memory_provider():
     m0.register(ctx)
     assert ctx.provider is not None
     assert ctx.provider.name == "m0"
+
+
+def test_cli_register_cli_exposes_subcommands():
+    import argparse
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parent.parent
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    import cli as m0_cli
+
+    parser = argparse.ArgumentParser()
+    root = parser.add_subparsers(dest="cmd")
+    m0_cli.register_cli(root.add_parser("m0"))
+    args = parser.parse_args(["m0", "doctor"])
+    assert args.m0_command == "doctor"
 
 
 def test_load_memory_provider_from_user_plugins_dir(tmp_path, monkeypatch):
